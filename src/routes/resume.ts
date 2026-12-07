@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { validateResumeData } from "../lib/validation.js";
 import { mergeResumeData } from "../lib/merge.js";
 import { generateResumePDFBuffer, uploadPDFToSupabase } from "../lib/utils.js";
-import { supabase, BUCKET_NAME, hasCambria, FONTS } from "../config/index.js";
+import { supabase, BUCKET_NAME } from "../config/index.js";
 import { requireApiKey } from "../middleware/index.js";
 import AIInput from "../cache/request.example.json" with { type: "json" };
 import baseResume from "../cache/base-resume.export.json" with { type: "json" };
@@ -23,11 +23,7 @@ router.post("/create-resume", requireApiKey, async (req: Request, res: Response)
       });
     }
 
-    const pdfBuffer = await generateResumePDFBuffer(
-      resumeData,
-      hasCambria,
-      FONTS,
-    );
+    const pdfBuffer = await generateResumePDFBuffer(resumeData);
     const { path, signedUrl, id } = await uploadPDFToSupabase(
       supabase,
       BUCKET_NAME,
@@ -61,11 +57,7 @@ router.get("/base-resume", requireApiKey, (_req: Request, res: Response) => {
 router.get("/test", requireApiKey, async (req: Request, res: Response) => {
   try {
     const resumeData = mergeResumeData(AIInput as ResumeInputType);
-    const pdfBuffer = await generateResumePDFBuffer(
-      resumeData,
-      hasCambria,
-      FONTS,
-    );
+    const pdfBuffer = await generateResumePDFBuffer(resumeData);
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", "inline; filename=resume.pdf");
@@ -82,11 +74,7 @@ router.get("/test", requireApiKey, async (req: Request, res: Response) => {
 router.get("/base-resume-pdf", async (req: Request, res: Response) => {
   try {
     const resumeData = mergeResumeData(baseResume as ResumeInputType);
-    const pdfBuffer = await generateResumePDFBuffer(
-      resumeData,
-      hasCambria,
-      FONTS,
-    );
+    const pdfBuffer = await generateResumePDFBuffer(resumeData);
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", "inline; filename=resume.pdf");

@@ -1,12 +1,10 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { PhrasingContent, RootContent } from "mdast";
-import PDFDocument from "pdfkit";
-import { drawResumeSectionRule, registerResumeFonts, type ResumeFonts } from "./utils.js";
+import { compileTemplate } from "./typst.js";
 
-export const markdownResumeRenderer = "jobs-api-markdown-v1";
+export const markdownResumeRenderer = "jobs-api-markdown-v2";
 const maxMarkdownLength = 48_000;
 const maxTrackingHeaderBytes = 6_000;
-const segmenter = new Intl.Segmenter();
 
 export class InvalidMarkdownResume extends Error {}
 
@@ -37,14 +35,7 @@ function validLink(target: string, protocol?: string) {
 
 type RunStyle = { bold?: boolean; italic?: boolean; link?: string; icon?: boolean; small?: boolean };
 
-// Links render as blue text on a pale pill. Body links end with an external-link icon inside the pill.
-const linkColor = "#0b4fd6";
-const linkHighlight = "#e6eefc";
-const iconSize = 7;
-const iconGap = 2.4;
-const iconPadding = 1.8;
-// Links inside larger heading lines use body size, centered on the heading's text.
-const bodySize = 10;
+// Links render as blue text on a pale pill (src/templates/resume.typ).
 type Run = RunStyle & { text: string };
 type Row = {
   runs: Run[];
@@ -212,218 +203,7 @@ function parseRequest(input: unknown) {
   return makeRows(markdown, validated);
 }
 
-type PlacedRun = Run & { width: number };
-
-function wrapRuns(doc: PDFKit.PDFDocument, fonts: ResumeFonts, runs: Run[], width: number) {
-  const lines: PlacedRun[][] = [];
-  let line: PlacedRun[] = [];
-  let lineWidth = 0;
-  let spacing = "";
-  const rowSize = (doc as unknown as { _fontSize: number })._fontSize;
-
-  function flush() {
-    lines.push(line);
-    line = [];
-    lineWidth = 0;
-    spacing = "";
-  }
-
-  function place(run: Run, text: string, measured: number) {
-    const previous = line.at(-1);
-    if (previous && previous.bold === run.bold && previous.italic === run.italic && previous.link === run.link) {
-      previous.text += text;
-      previous.width += measured;
-    } else {
-      line.push({ ...run, text, width: measured });
-    }
-    lineWidth += measured;
-  }
-
-  for (const run of runs) {
-    doc.font(fonts[fontOf(run)]).fontSize(run.small ? bodySize : rowSize);
-    if (run.icon) {
-      const iconWidth = iconSize + iconGap + iconPadding;
-      if (line.length && lineWidth + iconWidth > width) flush();
-      line.push({ ...run, width: iconWidth });
-      lineWidth += iconWidth;
-      spacing = "";
-      continue;
-    }
-    for (const part of run.text.match(/\n|[^\S\n]+|\S+/gu) ?? []) {
-      if (part === "\n") {
-        flush();
-        continue;
-      }
-      if (!part.trim()) {
-        spacing += part;
-        continue;
-      }
-      let text = spacing + part;
-      let measured = doc.widthOfString(text);
-      if (line.length && lineWidth + measured > width) {
-        flush();
-        text = part;
-        measured = doc.widthOfString(text);
-      }
-      spacing = "";
-      if (measured <= width) {
-        place(run, text, measured);
-        continue;
-      }
-      for (const { segment } of segmenter.segment(text)) {
-        const segmentWidth = doc.widthOfString(segment);
-        if (line.length && lineWidth + segmentWidth > width) flush();
-        place(run, segment, segmentWidth);
-      }
-    }
-  }
-  flush();
-  return lines;
-}
-
-function fontOf(run: Run): keyof ResumeFonts {
-  if (run.bold) return run.italic ? "boldItalic" : "bold";
-  return run.italic ? "italic" : "regular";
-}
-
-function paintRow(doc: PDFKit.PDFDocument, fonts: ResumeFonts, row: Row) {
-  const { left, right, bottom } = doc.page.margins;
-  const pageBottom = doc.page.height - bottom;
-  const bodyWidth = doc.page.width - left - right;
-
-  if (row.kind === "rule") {
-    if (doc.y + 12 > pageBottom) doc.addPage();
-    drawResumeSectionRule(doc, left - 2, doc.page.width - right + 1);
-    return;
-  }
-
-  const heading = row.kind === "section" || row.kind === "subheading";
-  const fontSize = row.kind === "name" ? 20 : row.kind === "section" ? 12
-    : row.entryLine === 0 ? 11.5 : row.entryLine === 2 ? 9 : 10;
-  const bulletWidth = row.bullet === undefined ? 0 : row.bullet === "•" ? 20 : 28;
-  const lineLeft = left + (row.indent ?? 0) + bulletWidth;
-  const available = doc.page.width - right - lineLeft;
-  const centered = row.kind === "name" || row.kind === "contact";
-
-  doc.font(fonts.regular).fontSize(fontSize);
-  const lineHeight = doc.currentLineHeight(true);
-  const runs = row.kind === "section"
-    ? row.runs.map(run => ({ ...run, text: run.text.toUpperCase() }))
-    : row.runs;
-  const lines = wrapRuns(doc, fonts, runs, available);
-  const gap = row.experienceStart === "next" ? lineHeight
-    : row.kind === "section" ? lineHeight * 0.6
-    : heading && !row.compact ? lineHeight * 0.3
-    : row.entryLine === 1 || row.entryLine === 2 ? lineHeight * 0.15
-    : row.bullet !== undefined ? lineHeight * 0.25 : 0;
-  const nextLine = row.experienceStart ? lineHeight * 3.5 : heading ? lineHeight * 1.7 : 0;
-  if (doc.y + gap + Math.min(lines.length, 2) * lineHeight + nextLine > pageBottom) {
-    doc.addPage();
-  } else {
-    doc.y += gap;
-  }
-  if (row.entryLine === 2) doc.fillColor("#555555");
-  for (const [index, line] of lines.entries()) {
-    if (doc.y + lineHeight > pageBottom) doc.addPage();
-    const y = doc.y;
-    let x = centered
-      ? left + (bodyWidth - line.reduce((sum, run) => sum + run.width, 0)) / 2
-      : lineLeft;
-
-    if (index === 0 && row.bullet !== undefined) {
-      doc.font(fonts.regular).text(row.bullet, lineLeft - bulletWidth, y, { lineBreak: false });
-    }
-    const ascentAt = (size: number) =>
-      (doc as unknown as { _font: { ascender: number } })._font.ascender / 1000 * size;
-    doc.font(fonts.regular).fontSize(fontSize);
-    const rowBaseline = y + ascentAt(fontSize);
-    const sizeOf = (run: PlacedRun) => run.small ? bodySize : fontSize;
-    const baselineOf = (run: PlacedRun) =>
-      run.small ? rowBaseline - 0.35 * (fontSize - bodySize) : rowBaseline;
-
-    let cursor = x;
-    let span: { link: string; start: number; end: number; run: PlacedRun } | undefined;
-    const spans: Array<{ start: number; end: number; run: PlacedRun }> = [];
-    for (const run of line) {
-      if (!run.link) {
-        if (span) spans.push(span);
-        span = undefined;
-        cursor += run.width;
-        continue;
-      }
-      let start = cursor;
-      let end = cursor + run.width;
-      if (!run.icon) {
-        doc.font(fonts[fontOf(run)]).fontSize(sizeOf(run));
-        start += doc.widthOfString(run.text.slice(0, run.text.length - run.text.trimStart().length));
-        end -= doc.widthOfString(run.text.slice(run.text.trimEnd().length));
-      }
-      if (span && span.link === run.link) span.end = end;
-      else {
-        if (span) spans.push(span);
-        span = { link: run.link, start, end, run };
-      }
-      cursor += run.width;
-    }
-    if (span) spans.push(span);
-    for (const { start, end, run } of spans) {
-      const size = sizeOf(run);
-      doc.save().fillColor(linkHighlight)
-        .roundedRect(start - 1.6, baselineOf(run) - size * 0.86, end - start + 3.2, size * 1.14, 2.2).fill().restore();
-    }
-
-    for (const run of line) {
-      const base = row.entryLine === 2 ? "#555555" : "black";
-      const size = sizeOf(run);
-      const baseline = baselineOf(run);
-      doc.font(fonts[fontOf(run)]).fontSize(size);
-      if (run.icon) {
-        const k = iconSize / 24;
-        const left = x + iconGap;
-        const top = baseline - iconSize * 0.92;
-        doc.save().translate(left, top).scale(k).lineWidth(2.6).lineCap("round").lineJoin("round").strokeColor(linkColor)
-          .path("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6").stroke()
-          .path("M15 3h6v6").stroke()
-          .path("M10 14L21 3").stroke().restore();
-        doc.link(left, top, iconSize, iconSize, run.link!);
-        x += run.width;
-        continue;
-      }
-      const textY = baseline - ascentAt(size);
-      doc.fillColor(run.link ? linkColor : base);
-      doc.text(run.text, x, textY, { lineBreak: false });
-      if (run.link && run.width > 0) doc.link(x, textY, run.width, size * 1.2, run.link);
-      doc.fillColor(base);
-      x += run.width;
-    }
-    doc.font(fonts.regular).fontSize(fontSize);
-    doc.y = y + lineHeight;
-  }
-  if (row.entryLine === 2) doc.fillColor("black");
-
-  if (row.kind === "section") {
-    drawResumeSectionRule(doc.font(fonts.bold), left - 2, doc.page.width - right + 1);
-  } else if (row.kind === "contact" || (row.kind === "paragraph" && !row.bullet && !row.compact)) {
-    doc.y += lineHeight * 0.4;
-  }
-}
-
-export async function renderMarkdownResume(
-  input: unknown,
-  hasCambria: boolean,
-  fontPaths: ResumeFonts,
-) {
+export async function renderMarkdownResume(input: unknown) {
   const { rows, retainedTracking } = parseRequest(input);
-  const pdf = await new Promise<Buffer>((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 25 });
-    const chunks: Uint8Array[] = [];
-    doc.on("data", chunk => chunks.push(Uint8Array.from(chunk)));
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-    doc.on("error", reject);
-
-    const fonts = registerResumeFonts(doc, hasCambria, fontPaths);
-    rows.forEach(row => paintRow(doc, fonts, row));
-    doc.end();
-  });
-  return { pdf, retainedTracking };
+  return { pdf: compileTemplate("resume", { rows }), retainedTracking };
 }

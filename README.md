@@ -48,6 +48,8 @@ curl http://localhost:3000/base-resume \
 
 `POST /render-resume` takes JSON with `markdown` and an optional `trackingLinks` map from exact source URLs to replacement URLs. Supply the name as the first H1 and the contact line immediately below it. The endpoint uses the Jobs API résumé typography and returns `application/pdf` without an upload.
 
+PDFs are laid out by [Typst](https://typst.app) (in-process, `@myriaddreamin/typst-ts-node-compiler`) from the templates in `src/templates/`: `resume.typ` (Markdown résumés), `cover-letter.typ` and `legacy-resume.typ` (`/create-resume`). To restyle, edit the named fonts, sizes, colours and gaps at the top of a template. Text reaches Typst only as JSON in `sys.inputs`, never as Typst source. Renderer version header: `X-Resume-Renderer: jobs-api-markdown-v2`.
+
 ### Session Auth (Frontend)
 
 Password-only login. Browser handles cookies automatically.
