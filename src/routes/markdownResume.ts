@@ -29,7 +29,7 @@ router.post("/render-resume", requireRenderApiKey, json({ limit: "400kb" }), asy
     if (error instanceof InvalidMarkdownResume) {
       return res.status(400).json({ error: "Invalid resume Markdown or tracking links" });
     }
-    console.error("Markdown resume rendering failed");
+    console.error("Markdown resume rendering failed:", (error as Error).message);
     return res.status(500).json({ error: "Failed to render resume" });
   }
 }, invalidBody);

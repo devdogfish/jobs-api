@@ -1,19 +1,17 @@
 import { NodeCompiler } from "@myriaddreamin/typst-ts-node-compiler";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { FONTS_DIR, SRC_DIR } from "../config/paths.js";
 
-// Literal paths, so the deployment bundler includes every template and font file.
+// new URL("literal", import.meta.url) so Vercel's file tracer bundles every template and font.
 const templates = {
-  resume: join(SRC_DIR, "templates", "resume.typ"),
-  "cover-letter": join(SRC_DIR, "templates", "cover-letter.typ"),
-  "legacy-resume": join(SRC_DIR, "templates", "legacy-resume.typ"),
+  resume: new URL("../templates/resume.typ", import.meta.url),
+  "cover-letter": new URL("../templates/cover-letter.typ", import.meta.url),
+  "legacy-resume": new URL("../templates/legacy-resume.typ", import.meta.url),
 };
 const fonts = [
-  join(FONTS_DIR, "Cambria Regular.ttf"),
-  join(FONTS_DIR, "Cambria Bold.ttf"),
-  join(FONTS_DIR, "Cambria Italic.ttf"),
-  join(FONTS_DIR, "Cambria BoldItalic.ttf"),
+  new URL("../fonts/Cambria Regular.ttf", import.meta.url),
+  new URL("../fonts/Cambria Bold.ttf", import.meta.url),
+  new URL("../fonts/Cambria Italic.ttf", import.meta.url),
+  new URL("../fonts/Cambria BoldItalic.ttf", import.meta.url),
 ];
 let compiler: NodeCompiler | undefined;
 

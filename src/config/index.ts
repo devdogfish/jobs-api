@@ -1,5 +1,4 @@
 import { createClient } from "@supabase/supabase-js";
-export { SRC_DIR, FONTS_DIR } from "./paths.js";
 
 // Initialize Supabase client
 export const supabase = createClient(
